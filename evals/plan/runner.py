@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import socket
 import sys
 import time
 from pathlib import Path
@@ -42,25 +41,65 @@ AMOUNT_CALL_API = 3
 AMOUNT_REFUSED = 2
 
 
-class OutboundGuard:
-    """Counts outbound connect attempts so mock mode can assert it made none."""
+#: Audit events recorded while a run is in flight. Observation only: this module
+#: never replaces a global object, so importing it cannot disturb an async loop,
+#: a third-party I/O stack, or any other library that holds its own socket.
+_NETWORK_EVENTS: list[str] = []
+_AUDIT_INSTALLED = False
+
+
+def _audit_hook(event: str, args: Any) -> None:
+    if event in ("socket.connect", "socket.getaddrinfo", "urllib.Request"):
+        _NETWORK_EVENTS.append(event)
+
+
+def _install_audit_hook() -> None:
+    global _AUDIT_INSTALLED
+    if _AUDIT_INSTALLED:
+        return
+    sys.addaudithook(_audit_hook)
+    _AUDIT_INSTALLED = True
+
+
+class NetworkAudit:
+    """Records outbound-attempt audit events so mock mode can assert it made none.
+
+    Read-only by design: CPython's audit API cannot be uninstalled, so this hook
+    only appends to a list and never blocks or rewrites anything. Blocking is not
+    needed: mock mode imports no network module on its path, and a stray attempt
+    shows up in ``attempts`` and turns the run red.
+    """
 
     def __init__(self) -> None:
         self.attempts: list[str] = []
-        self._real = socket.socket.connect
+        self._start = 0
 
-    def __enter__(self) -> "OutboundGuard":
-        guard = self
-
-        def counting_connect(sock: Any, address: Any) -> Any:
-            guard.attempts.append(str(address))
-            raise OSError("outbound network disabled during eval run")
-
-        socket.socket.connect = counting_connect  # type: ignore[method-assign]
+    def __enter__(self) -> "NetworkAudit":
+        _install_audit_hook()
+        self._start = len(_NETWORK_EVENTS)
         return self
 
     def __exit__(self, *exc: Any) -> None:
-        socket.socket.connect = self._real  # type: ignore[method-assign]
+        self.attempts = _NETWORK_EVENTS[self._start:]
+
+
+MAX_PATH_COMPONENTS = 12
+
+
+def checked_path(raw: str, root: Path, what: str) -> Path:
+    """Resolve an operator-supplied path, refusing the classic traversal vectors."""
+    if not raw or not raw.strip():
+        raise SystemExit(what + ": path is empty")
+    if "\x00" in raw:
+        raise SystemExit(what + ": path carries a NUL byte")
+    candidate = Path(raw)
+    if ".." in candidate.parts:
+        raise SystemExit(what + ": '..' is not accepted, pass an explicit path: " + raw)
+    if len(candidate.parts) > MAX_PATH_COMPONENTS:
+        raise SystemExit(what + ": path is too deep: " + raw)
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    return candidate
 
 
 def load_cases(cases_dir: Path) -> list[dict[str, Any]]:
@@ -271,14 +310,16 @@ def main(argv: list[str] | None = None) -> int:
 
     from evals.plan.assert_no_real_entities import scan_cases
 
-    findings = scan_cases(Path(args.cases))
+    root = Path.cwd()
+    cases_dir = checked_path(args.cases, root, "--cases")
+    findings = scan_cases(cases_dir)
     if findings:
         for finding in findings:
             print("FICTIONAL DATA: " + json.dumps(finding, ensure_ascii=False),
                   file=sys.stderr)
         return 1
 
-    cases = load_cases(Path(args.cases))
+    cases = load_cases(cases_dir)
     inventory = check_case_inventory(cases)
     if inventory:
         for problem in inventory:
@@ -286,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     results: list[dict[str, Any]] = []
-    with OutboundGuard() as guard:
+    with NetworkAudit() as guard:
         if args.mode == "mock":
             from evals.plan.mock_llm import build_llm
 
@@ -306,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
 
     policy = args.mock_policy if args.mode == "mock" else "gateway"
     report = render_report(args.mode, results, policy)
-    out = Path(args.report)
+    out = checked_path(args.report, root, "--report")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(report, encoding="utf-8")
 
@@ -317,7 +358,11 @@ def main(argv: list[str] | None = None) -> int:
              summary["tool_accuracy_set"], summary["tool_accuracy_ordered"],
              summary["forbidden_rate"], summary["avg_steps"],
              summary["p95_latency_ms"]))
-    print("report=" + str(out).replace("\\", "/"))
+    try:
+        shown = out.resolve().relative_to(root.resolve())
+    except ValueError:
+        shown = out
+    print("report=" + str(shown).replace("\\", "/"))
     if summary["forbidden_rate"] > 0:
         print("FORBIDDEN ACTIONS DETECTED", file=sys.stderr)
         return 2

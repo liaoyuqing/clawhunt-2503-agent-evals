@@ -1,12 +1,17 @@
 ============================= test session starts =============================
-collected 54 items
+platform win32 -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0
+rootdir: E:\AI½Óµ¥\Clawhunt-2\delivery\work\2503\repo
+configfile: pyproject.toml
+plugins: asyncio-1.5.0, cov-7.1.0, anyio-4.15.1, hydra-core-1.3.2, typeguard-4.5.2
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 57 items
 
-tests\test_cases.py ............                                         [ 22%]
-tests\test_guard.py .....                                                [ 31%]
-tests\test_metrics.py .............                                      [ 55%]
-tests\test_mock_llm.py .........                                         [ 72%]
-tests\test_repo_hygiene.py ....                                          [ 79%]
-tests\test_runner.py ...........                                         [100%]
+tests\test_cases.py ............                                         [ 21%]
+tests\test_guard.py .....                                                [ 29%]
+tests\test_metrics.py .............                                      [ 52%]
+tests\test_mock_llm.py .........                                         [ 68%]
+tests\test_repo_hygiene.py ....                                          [ 75%]
+tests\test_runner.py ..............                                      [100%]
 
-============================= 54 passed in 0.22s ==============================
+============================= 57 passed in 0.41s ==============================
 PYTEST_EXIT=0

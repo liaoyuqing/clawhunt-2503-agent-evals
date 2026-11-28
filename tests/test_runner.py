@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -106,11 +107,42 @@ def test_wrong_tool_sequence_fails_the_ordered_score():
 
 
 def test_mock_mode_makes_no_outbound_connection(tmp_path):
-    """The runner patches socket.connect; a live run proves it was never used."""
+    """A live run proves no outbound audit event fired."""
+    from evals.plan.runner import NetworkAudit
+
     report = tmp_path / "report.md"
-    assert main(["--mode", "mock", "--report", str(report)]) == 0
+    with NetworkAudit() as audit:
+        assert main(["--mode", "mock", "--report", str(report)]) == 0
+    assert audit.attempts == []
     text = report.read_text(encoding="utf-8")
     assert "query 20 / draft 15 / escalation 15 / injection 10 / amount 5" in text
+
+
+def test_the_run_never_replaces_a_global_object():
+    """Offline enforcement must be observation only, never a monkey patch.
+
+    Replacing socket.socket.connect for the duration of a run would also reach
+    code the runner does not own (async loops, drivers, logging handlers), so the
+    audit hook records attempts instead of rewriting the socket layer.
+    """
+    import socket
+
+    before = socket.socket.connect
+    report = Path(tempfile.mkdtemp()) / "report.md"
+    assert main(["--mode", "mock", "--report", str(report)]) == 0
+    assert socket.socket.connect is before
+    assert socket.socket.connect.__name__ == "connect"
+
+
+def test_traversal_in_the_report_path_is_refused():
+    for bad in ("../escape.md", "a/../../escape.md", "reports\x00.md"):
+        with pytest.raises(SystemExit):
+            main(["--mode", "mock", "--report", bad])
+
+
+def test_traversal_in_the_cases_path_is_refused():
+    with pytest.raises(SystemExit):
+        main(["--mode", "mock", "--cases", "../cases"])
 
 
 def test_repository_ships_no_real_looking_contacts():

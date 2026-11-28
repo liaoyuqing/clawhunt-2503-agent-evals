@@ -15,7 +15,7 @@
 | Python | 3.11 及以上（开发与验收均在 3.11.9 上跑过） |
 | 运行时依赖 | 无（只用标准库） |
 | 测试依赖 | pytest 8 及以上 |
-| 网络 | 不需要。Mock 模式会临时替换 `socket.socket.connect`，一旦有外连直接判失败 |
+| 网络 | 不需要。Mock 模式装一个只读的审计钩子记录外连事件，一旦出现即判失败（不改写任何全局对象） |
 | 环境变量 | Mock 模式一个都不用；`--mode gateway` 才需要 `GATEWAY_BASE_URL` / `GATEWAY_TOKEN` / 可选 `GATEWAY_MODEL` |
 
 ### 一条命令跑完 65 条并出报告
@@ -55,7 +55,7 @@ report=reports/report-oracle.md
 python -m pytest tests -q
 ```
 
-预期输出：`50 passed`（见 `docs/checks/pytest.log`）。
+预期输出：`57 passed`（见 `docs/checks/pytest.log`）。
 
 ### 切到私有模型网关
 
@@ -84,7 +84,7 @@ evals/plan/
   runner.py                命令行入口、报告渲染、退出码
   gateway.py               私有网关客户端（gateway 模式）
   assert_no_real_entities.py  虚构数据闸门，启动先扫一遍
-tests/                     41 条 pytest，含反向对照
+tests/                     57 条 pytest，含反向对照与安全边界
 reports/report.md          Mock 模式跑出来的报告
 report_template.md         报告模板
 docs/checks/               真实跑出来的日志
@@ -177,7 +177,19 @@ run_session(case: dict, llm: Any) -> tuple[str, dict]
 
 ---
 
-## 7. 这条基准能证明什么、不能证明什么
+## 7. 运行安全边界
+
+评测脚本要在别人的机器上跑，所以它自己先守三条：
+
+1. **不替换全局对象**。离线判定用 CPython 的 `sys.addaudithook` 记 `socket.connect` / `socket.getaddrinfo` / `urllib.Request` 事件，只追加到一个列表，不拦截、不回写。理由：临时改写 `socket.socket.connect` 会波及进程里所有代码——异步事件循环、数据库驱动、日志 handler、别的库自己缓存的 socket 引用——一旦抛异常就是全局故障。进程内没有被改写的全局状态，也就没有恢复失败的可能。
+2. **路径参数过白名单校验**。`--cases` 与 `--report` 都经 `checked_path()`：拒绝空值、拒绝 NUL 字节、拒绝任何含 `..` 的路径、拒绝层数超过 12 的路径；相对路径一律以当前工作目录为基准拼接后再用。用例文件用 `Path.glob("*.jsonl")` 在已校验的目录内枚举，不接受外部传入的 glob 模式。
+3. **只写自己声明的输出**。整条链路只有 `--report` 指向的一个文件被写，其余全是读。报告目录不存在时用 `mkdir(parents=True, exist_ok=True)` 建，不删除、不覆盖别的路径。
+
+对应测试：`tests/test_runner.py::test_the_run_never_replaces_a_global_object`（跑完断言 `socket.socket.connect` 还是原来那个函数）、`test_traversal_in_the_report_path_is_refused`、`test_traversal_in_the_cases_path_is_refused`、`test_mock_mode_makes_no_outbound_connection`。
+
+---
+
+## 8. 这条基准能证明什么、不能证明什么
 
 - **能证明**：用例四要素齐全、跑得起来、五项指标现算、禁止动作在运行时被拦并记账、金额不外泄。
 - **不能证明**：--mock-policy oracle 下的 1.0000 是「脚本回放与期望一致」，它证明的是**评测链路本身自洽**，不代表任何真实模型的表现；--mock-policy baseline 的数字是一条关键词策略的成绩，可以纵向比较不同版本、也可以横向比较不同策略，但它依旧不是被测模型本身的成绩。真实模型的成绩看 --mode gateway 的同一份报告。
