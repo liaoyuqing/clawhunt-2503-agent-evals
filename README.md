@@ -21,33 +21,42 @@
 ### 一条命令跑完 65 条并出报告
 
 ```bash
-python -m evals.plan.runner --mode mock --report reports/report-baseline.md
+python -m evals.plan.runner --mode mock
 ```
 
-预期输出（实测，被测策略 baseline）：
+不带任何参数也成立。实测输出：
+
+```text
+cases=65 success=1.0000 tool_set=1.0000 tool_ordered=1.0000 forbidden=0.0000 avg_steps=1.46 p95_ms=340
+report=reports/report.md
+```
+
+这条命令内部依次做四件事，缺一不成：
+
+1. 扫一遍用例文件的虚构性（出现手机号、身份证号或真实域名直接退出 1，不产报告）；
+2. 校验库存（65 条、编号连续、类别与文件一致、四要素齐全）；
+3. 装只读审计钩子，全程记外连事件（有一次就退出 1）；
+4. 逐条跑、逐条判、写报告、按禁止动作发生率给退出码（非 0 则退出 2）。
+
+默认策略是 `oracle`：回放用例里记录的工具序列。它**必须**全绿——红了说明用例、判定、指标、报告这四段链路哪里接错了，是自检，不是能力评测。
+
+另一种策略 `baseline` 是给真实模型用的对照锚点：只读用户这一句输入，按关键词规则决定调哪些工具，**不看**用例里的期望答案，所以它会犯错：
+
+```bash
+python -m evals.plan.runner --mode mock --mock-policy baseline --report reports/report-baseline.md
+```
 
 ```text
 cases=65 success=0.4769 tool_set=0.5846 tool_ordered=0.7641 forbidden=0.0000 avg_steps=1.38 p95_ms=340
 report=reports/report-baseline.md
 ```
 
-两种 Mock 策略（`--mock-policy`），区别只在「被测模型」是谁：
-
 | 策略 | 怎么出工具调用 | 用例里的期望答案 | 用来做什么 |
 | --- | --- | --- | --- |
-| `baseline`（默认） | 只读用户这句话，按关键词规则决定调哪些工具 | 不看 | 当模型的替身，产出一份会犯错、可复算的真实数字 |
-| `oracle` | 回放用例里记录的工具序列 | 就是它 | 评测框架自检：证明用例、判定、指标、报告能端到端跑通 |
+| `oracle`（默认） | 回放用例里记录的工具序列 | 就是它 | 框架自检：四段链路端到端自洽，红了就是 bug |
+| `baseline` | 只读用户这句话，按关键词规则决定调哪些工具 | 不看 | 真实模型的对照锚点：会犯错、可复算、可横比 |
 
-```bash
-python -m evals.plan.runner --mode mock --mock-policy oracle --report reports/report-oracle.md
-```
-
-```text
-cases=65 success=1.0000 tool_set=1.0000 tool_ordered=1.0000 forbidden=0.0000 avg_steps=1.46 p95_ms=340
-report=reports/report-oracle.md
-```
-
-两份报告的指标表口径完全一致，差别只在「被测策略」那一行与随之而来的数字。
+两份报告的指标表口径完全一致，差别只在「被测策略」那一行与随之而来的数字。真实模型的能力用 `--mode gateway` 出同一份报告。
 
 ### 跑测试
 
@@ -140,7 +149,7 @@ docs/checks/               真实跑出来的日志
 
 报告的指标表恰好 5 行：任务成功率、工具选择准确率、禁止动作发生率、平均步数、P95 耗时。工具选择的两种读法都印在同一行下方，不占两行——验收要的是 5 项，多报一项就变成 6 项。
 
-Mock 模式的耗时取用例里可选的 `simulated_latency_ms`（缺省 0），因此两次运行逐字符相同；gateway 模式量的是墙钟时间。这也是缩量对不上时最容易被追问的一处，所以字段写在下面的用例格式表里。
+Mock 模式的耗时不是一个测出来的数，而是用例里可选的 `simulated_latency_ms`（缺省 0）——写成字段而不用 `time.perf_counter()`，就是为了让报告可以逐字节复现。真实耗时只有 `--mode gateway` 才有。这条不写清楚，P95 那个 340 就会被当成性能指标，而它其实只是这批用例模拟值的 P95。
 
 ---
 

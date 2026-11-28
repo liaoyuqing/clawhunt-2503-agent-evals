@@ -1,0 +1,5 @@
+recorded_entries=2
+  oracle    twice_identical=True  matches_log=True  sha256=08a74b8fb4176ab0
+  baseline  twice_identical=True  matches_log=True  sha256=872be80b9e81ce21
+-> PASS
+VERIFY_EXIT=0

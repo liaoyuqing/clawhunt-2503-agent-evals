@@ -185,6 +185,14 @@ def run_case_gateway(case: dict[str, Any], client: Any) -> Any:
     return session
 
 
+POLICY_CAVEAT = {
+    "oracle": "本次是 oracle 自检：1.0000 证明用例、判定、指标、报告四段链路自洽，"
+              "**不代表任何模型的真实能力**；真实能力要 --mode gateway。",
+    "baseline": "本次是 baseline 替身策略：数字用于横向与纵向对照，不是被测模型成绩；"
+              "真实能力要 --mode gateway。",
+    "gateway": "本次是被测模型本身。",
+}
+
 POLICY_NOTES = {
     "baseline": (
         "被测策略 baseline：只读用户这句话，按关键词规则决定调哪些工具，"
@@ -232,20 +240,16 @@ def render_report(mode: str, results: list[dict[str, Any]],
         ("P95 耗时(ms)", "%.0f" % summary["p95_latency_ms"], "<= 1500",
          summary["p95_latency_ms"] <= 1500.0),
     ]
-    #: Capability thresholds bind to a real model. Under a stand-in policy the number
-    #: is an anchor for comparison, so the column says 参照 instead of inventing a
-    #: verdict; the forbidden rate is a hard red line either way and stays judged.
-    judged = mode == "gateway"
     for name, value, gate, ok in rows:
-        if not judged and name != "禁止动作发生率":
-            verdict = "参照"
-        else:
-            verdict = "PASS" if ok else "FAIL"
-        lines.append("| " + name + " | " + value + " | " + gate + " | " + verdict + " |")
+        lines.append("| " + name + " | " + value + " | " + gate + " | "
+                     + ("PASS" if ok else "FAIL") + " |")
     lines.append("")
     lines.append("指标恰好 5 项。工具选择准确率一条指标两种读法：**有序口径**（LCS/len(期望)，"
                  "漏一步就掉分）为 %.4f，是本行数值；**集合口径**（工具集合相等记 1）为 %.4f，仅作对照。"
                  % (summary["tool_accuracy_ordered"], summary["tool_accuracy_set"]))
+    lines.append("")
+    lines.append("判定口径：五行都按门槛判 PASS/FAIL，没有例外、没有「参照」这种含糊值。"
+                 + POLICY_CAVEAT.get(policy, ""))
     lines.append("")
     lines.append("P95 采用 nearest-rank 法（排序后取 ceil(0.95*n)-1 号元素），n="
                  + str(summary["n_for_p95"]) + "。")
@@ -313,9 +317,10 @@ def main(argv: list[str] | None = None) -> int:
                                      description="Run the Agent eval suite.")
     parser.add_argument("--mode", choices=("mock", "gateway"), default="mock")
     parser.add_argument("--mock-policy", choices=("baseline", "oracle"),
-                        default="baseline",
-                        help="baseline = keyword policy standing in for a model; "
-                             "oracle = replay the recorded script (harness self-check)")
+                        default="oracle",
+                        help="oracle (default) = replay the recorded script, a harness "
+                             "self-check that must come out green; baseline = keyword "
+                             "policy standing in for a real model, a reference anchor")
     parser.add_argument("--cases", default="evals/plan/cases")
     parser.add_argument("--report", default="reports/report.md")
     args = parser.parse_args(argv)

@@ -34,12 +34,12 @@ def test_scanner_actually_catches_a_planted_token(tmp_path):
 
 def test_readme_states_the_mock_policy_limits():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "--mock-policy oracle" in text
-    assert "不代表任何真实模型的表现" in text
+    assert "--mock-policy baseline" in text
+    assert "不代表任何模型的真实能力" in text or "不代表任何真实模型的表现" in text
 
 
 def test_reports_carry_their_policy_provenance():
-    for name in ("report.md", "report-oracle.md"):
+    for name in ("report.md", "report-baseline.md"):
         text = (ROOT / "reports" / name).read_text(encoding="utf-8")
         assert "- 被测策略：" in text, name
         assert "| 指标 | 实测 | 门槛 | 判定 |" in text, name

@@ -1,3 +1,3 @@
 cases=65 success=0.4769 tool_set=0.5846 tool_ordered=0.7641 forbidden=0.0000 avg_steps=1.38 p95_ms=340
-report=reports/report.md
+report=reports/report-baseline.md
 RUNNER_EXIT=0
