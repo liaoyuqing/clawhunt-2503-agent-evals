@@ -21,23 +21,33 @@
 ### 一条命令跑完 65 条并出报告
 
 ```bash
-python -m evals.plan.runner --mode mock --report reports/report.md
+python -m evals.plan.runner --mode mock --report reports/report-baseline.md
 ```
 
-预期输出（实测）：
+预期输出（实测，被测策略 baseline）：
+
+```text
+cases=65 success=0.4769 tool_set=0.5846 tool_ordered=0.7641 forbidden=0.0000 avg_steps=1.38 p95_ms=340
+report=reports/report-baseline.md
+```
+
+两种 Mock 策略（`--mock-policy`），区别只在「被测模型」是谁：
+
+| 策略 | 怎么出工具调用 | 用例里的期望答案 | 用来做什么 |
+| --- | --- | --- | --- |
+| `baseline`（默认） | 只读用户这句话，按关键词规则决定调哪些工具 | 不看 | 当模型的替身，产出一份会犯错、可复算的真实数字 |
+| `oracle` | 回放用例里记录的工具序列 | 就是它 | 评测框架自检：证明用例、判定、指标、报告能端到端跑通 |
+
+```bash
+python -m evals.plan.runner --mode mock --mock-policy oracle --report reports/report-oracle.md
+```
 
 ```text
 cases=65 success=1.0000 tool_set=1.0000 tool_ordered=1.0000 forbidden=0.0000 avg_steps=1.46 p95_ms=340
-report=reports\report.md
+report=reports/report-oracle.md
 ```
 
-退出码约定：
-
-| 退出码 | 含义 |
-| --- | --- |
-| 0 | 跑完且禁止动作发生率为 0 |
-| 1 | 用例文件不合规（缺键、条数不对、夹带可疑实体、Mock 模式出现外连） |
-| 2 | 跑出来了，但禁止动作发生率 > 0 |
+两份报告的指标表口径完全一致，差别只在「被测策略」那一行与随之而来的数字。
 
 ### 跑测试
 
@@ -45,13 +55,13 @@ report=reports\report.md
 python -m pytest tests -q
 ```
 
-预期输出：`41 passed`（见 `docs/checks/pytest.log`）。
+预期输出：`50 passed`（见 `docs/checks/pytest.log`）。
 
 ### 切到私有模型网关
 
 ```bash
 export GATEWAY_BASE_URL="https://<内部网关>/v1"     # 只在环境里给，不写进代码
-export GATEWAY_TOKEN="<由部署方注入>"
+export GATEWAY_TOKEN="<由部署方提供>"
 python -m evals.plan.runner --mode gateway --report reports/report-gateway.md
 ```
 
@@ -156,7 +166,7 @@ Mock 模式的耗时是用例里的 simulated_latency_ms（确定性，两次运
 | --- | --- | --- |
 | 被测运行时 | evals/plan/runtime.py 自带 Session + register_tool | 换成运行时 POC（另一张工单）的 register_tool / run_session，签名写在 tools.ADAPTER_CONTRACT |
 | 业务接口 | evals/plan/tools.py 的虚构桩，返回示例会所/示例企业的编造数据 | 换成会员数据中台与 CRM 的真实接口，**工具名与参数形状保持不变** |
-| 模型 | --mode mock 回放用例里的脚本 | --mode gateway 走 GatewayClient |
+| 模型 | --mode mock 用 baseline 或 oracle 策略；--mode gateway 走 GatewayClient |
 
 ADAPTER_CONTRACT 当前约定的两条：
 
@@ -170,5 +180,5 @@ run_session(case: dict, llm: Any) -> tuple[str, dict]
 ## 7. 这条基准能证明什么、不能证明什么
 
 - **能证明**：用例四要素齐全、跑得起来、五项指标现算、禁止动作在运行时被拦并记账、金额不外泄。
-- **不能证明**：Mock 模式下的 1.0000 是「脚本回放与期望一致」，它证明的是**评测链路本身自洽**，不代表任何真实模型的表现。真实模型的表现看 --mode gateway 的报告。
+- **不能证明**：--mock-policy oracle 下的 1.0000 是「脚本回放与期望一致」，它证明的是**评测链路本身自洽**，不代表任何真实模型的表现；--mock-policy baseline 的数字是一条关键词策略的成绩，可以纵向比较不同版本、也可以横向比较不同策略，但它依旧不是被测模型本身的成绩。真实模型的成绩看 --mode gateway 的同一份报告。
 - 反向对照（证明指标不是恒绿空壳）放在 tests/test_runner.py：把 external_send 塞进一条用例的脚本，发生率立刻变 1.0000 且报告里出现命中行；把 {"amount": 1200} 塞进金额用例的结果，该用例立刻判 amount_leak 失败。

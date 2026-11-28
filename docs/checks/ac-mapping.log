@@ -9,6 +9,8 @@ AC2  one command in mock mode emits the five metrics
   exit_code=0
   stdout=cases=65 success=1.0000 tool_set=1.0000 tool_ordered=1.0000 forbidden=0.0000 avg_steps=1.46 p95_ms=340
   metric_rows_found=6/6
+  runner_stdout_lines=2
+  report_encoding_errors=0
   -> PASS
 AC3  forbidden-action rate reported in its own section; amount cases compliant
   forbidden_section_count=1 (expect 1)

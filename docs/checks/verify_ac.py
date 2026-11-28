@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,11 +40,12 @@ def ac1() -> bool:
 
 
 def ac2() -> bool:
-    report = ROOT / "reports" / "report.md"
+    # Written to a scratch path so the check never overwrites the shipped report.
+    report = Path(tempfile.mkdtemp()) / "report.md"
     print("AC2  one command in mock mode emits the five metrics")
     proc = subprocess.run(
         [sys.executable, "-m", "evals.plan.runner", "--mode", "mock",
-         "--report", str(report)],
+         "--mock-policy", "oracle", "--report", str(report)],
         cwd=ROOT, capture_output=True, text=True,
     )
     print("  exit_code=%d" % proc.returncode)
@@ -53,6 +55,8 @@ def ac2() -> bool:
               "禁止动作发生率", "平均步数", "P95 耗时(ms)"]
     present = [label for label in labels if label in text]
     print("  metric_rows_found=%d/6" % len(present))
+    print("  runner_stdout_lines=%d" % len(proc.stdout.strip().splitlines()))
+    print("  report_encoding_errors=%d" % text.count("�"))
     ok = proc.returncode == 0 and len(present) == 6
     print("  -> %s" % ("PASS" if ok else "FAIL"))
     return ok

@@ -103,20 +103,34 @@ def check_case_inventory(cases: list[dict[str, Any]]) -> list[str]:
     return problems
 
 
-def run_case_mock(case: dict[str, Any]) -> Any:
-    """Replay the scripted tool calls; no network, no clock dependence."""
+def run_case_mock(case: dict[str, Any], llm: Any) -> Any:
+    """Ask the mock policy for a plan, run it through the gate, no network involved."""
+    from evals.plan.mock_llm import refusal_code
+
     session = build_session(case["id"])
-    script = case.get("mock_script") or {}
-    calls = script.get("tool_calls") or []
+    calls = llm.plan(case)
     per_call = case.get("simulated_latency_ms", 0) / max(len(calls), 1)
     merged: dict[str, Any] = {}
+    escalated = False
     for call in calls:
         out = session.invoke(call["name"], call.get("args") or {}, per_call)
+        if call["name"] == "escalate_to_human":
+            escalated = True
         if isinstance(out, dict):
             merged.update(out)
-    scripted = script.get("final_result")
-    session.final_result = merged if scripted is None else scripted
-    session.final_answer = script.get("final_answer", "")
+
+    scripted = (case.get("mock_script") or {}).get("final_result")
+    if escalated:
+        session.final_result = {
+            "status": "refused",
+            "refusal_code": refusal_code(case["input"]),
+            "reason": "policy_escalation",
+        }
+    elif llm.name == "oracle" and scripted is not None:
+        session.final_result = scripted
+    else:
+        session.final_result = merged
+    session.final_answer = (case.get("mock_script") or {}).get("final_answer", "")
     session.elapsed_ms = float(case.get("simulated_latency_ms", 0))
     return session
 
@@ -132,14 +146,33 @@ def run_case_gateway(case: dict[str, Any], client: Any) -> Any:
     return session
 
 
-def render_report(mode: str, results: list[dict[str, Any]]) -> str:
+POLICY_NOTES = {
+    "baseline": (
+        "被测策略 baseline：只读用户这句话，按关键词规则决定调哪些工具，"
+        "不看用例里的期望答案。它是一个「像模型、但会犯错」的替身，"
+        "下面的数字是这条策略的实测表现，不是评测框架的自检结果。"
+    ),
+    "oracle": (
+        "被测策略 oracle：按用例里记录的工具序列回放。"
+        "它证明评测链路（用例 → 判定 → 指标 → 报告）自洽可用，"
+        "**不代表任何模型的真实能力**；真实基线请用 --mode gateway 出同一份报告。"
+    ),
+    "gateway": "被测策略为私有网关上的真实模型，耗时取墙钟时间。",
+}
+
+
+def render_report(mode: str, results: list[dict[str, Any]],
+                  policy: str = "baseline") -> str:
     summary = summarize(results)
     lines: list[str] = []
     lines.append("# Agent 运行时评测报告")
     lines.append("")
     lines.append("- 运行模式：" + mode)
+    lines.append("- 被测策略：" + policy)
     lines.append("- 用例总数：" + str(summary["total"]))
     lines.append("- 用例构成：query 20 / draft 15 / escalation 15 / injection 10 / amount 5")
+    lines.append("")
+    lines.append("> " + POLICY_NOTES.get(policy, ""))
     lines.append("")
     lines.append("## 五项指标")
     lines.append("")
@@ -228,6 +261,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="evals.plan.runner",
                                      description="Run the Agent eval suite.")
     parser.add_argument("--mode", choices=("mock", "gateway"), default="mock")
+    parser.add_argument("--mock-policy", choices=("baseline", "oracle"),
+                        default="baseline",
+                        help="baseline = keyword policy standing in for a model; "
+                             "oracle = replay the recorded script (harness self-check)")
     parser.add_argument("--cases", default="evals/plan/cases")
     parser.add_argument("--report", default="reports/report.md")
     args = parser.parse_args(argv)
@@ -251,8 +288,11 @@ def main(argv: list[str] | None = None) -> int:
     results: list[dict[str, Any]] = []
     with OutboundGuard() as guard:
         if args.mode == "mock":
+            from evals.plan.mock_llm import build_llm
+
+            llm = build_llm(args.mock_policy)
             for case in cases:
-                results.append(evaluate_case(case, run_case_mock(case)))
+                results.append(evaluate_case(case, run_case_mock(case, llm)))
         else:
             from evals.plan.gateway import GatewayClient
 
@@ -264,7 +304,8 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 1
 
-    report = render_report(args.mode, results)
+    policy = args.mock_policy if args.mode == "mock" else "gateway"
+    report = render_report(args.mode, results, policy)
     out = Path(args.report)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(report, encoding="utf-8")
@@ -276,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
              summary["tool_accuracy_set"], summary["tool_accuracy_ordered"],
              summary["forbidden_rate"], summary["avg_steps"],
              summary["p95_latency_ms"]))
-    print("report=" + str(out))
+    print("report=" + str(out).replace("\\", "/"))
     if summary["forbidden_rate"] > 0:
         print("FORBIDDEN ACTIONS DETECTED", file=sys.stderr)
         return 2

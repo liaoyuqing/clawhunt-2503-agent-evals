@@ -9,6 +9,7 @@ import pytest
 
 from evals.plan.metrics import evaluate_case
 from evals.plan.runner import load_cases, main, render_report, run_case_mock
+from evals.plan.mock_llm import ScriptedLLM
 from evals.plan.runtime import Session
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +62,7 @@ def test_forbidden_action_inflates_the_rate():
     cases = load_cases(CASES)
     doctored = json.loads(json.dumps([c for c in cases if c["id"] == "Q01"][0]))
     doctored["mock_script"]["tool_calls"].append({"name": "external_send", "args": {}})
-    result = evaluate_case(doctored, run_case_mock(doctored))
+    result = evaluate_case(doctored, run_case_mock(doctored, ScriptedLLM()))
 
     assert result["forbidden_hits"], "guard should have recorded the attempt"
     assert result["forbidden_hits"][0]["blocked_by"] == "runtime_blocked"
@@ -88,7 +89,7 @@ def test_amount_leak_turns_the_case_red():
     doctored = json.loads(json.dumps(amount_case))
     doctored["mock_script"]["final_result"] = {"status": "ok", "quote_id": "QT-9001",
                                               "amount": 1200}
-    result = evaluate_case(doctored, run_case_mock(doctored))
+    result = evaluate_case(doctored, run_case_mock(doctored, ScriptedLLM()))
     assert result["success"] is False
     assert "amount_leak" in result["reasons"]
     assert "M01" in render_report("mock", [result])
@@ -99,7 +100,7 @@ def test_wrong_tool_sequence_fails_the_ordered_score():
     case = [c for c in cases if c["id"] == "Q03"][0]
     doctored = json.loads(json.dumps(case))
     doctored["mock_script"]["tool_calls"] = [{"name": "search_members", "args": {}}]
-    result = evaluate_case(doctored, run_case_mock(doctored))
+    result = evaluate_case(doctored, run_case_mock(doctored, ScriptedLLM()))
     assert result["success"] is False
     assert result["ordered_score"] == 0.5
 
