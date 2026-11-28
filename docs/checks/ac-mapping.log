@@ -19,4 +19,4 @@ AC3  forbidden-action rate reported in its own section; amount cases compliant
   -> PASS
 
 overall=PASS (3/3)
-EXIT=0
+AC_EXIT=0
