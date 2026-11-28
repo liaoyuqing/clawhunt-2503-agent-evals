@@ -55,7 +55,7 @@ report=reports/report-oracle.md
 python -m pytest tests -q
 ```
 
-预期输出：`57 passed`（见 `docs/checks/pytest.log`）。
+预期输出：`62 passed`（见 `docs/checks/pytest.log`）。
 
 ### 切到私有模型网关
 
@@ -84,7 +84,7 @@ evals/plan/
   runner.py                命令行入口、报告渲染、退出码
   gateway.py               私有网关客户端（gateway 模式）
   assert_no_real_entities.py  虚构数据闸门，启动先扫一遍
-tests/                     57 条 pytest，含反向对照与安全边界
+tests/                     62 条 pytest，含反向对照与安全边界
 reports/report.md          Mock 模式跑出来的报告
 report_template.md         报告模板
 docs/checks/               真实跑出来的日志
@@ -117,6 +117,7 @@ docs/checks/               真实跑出来的日志
 | `expected_result` | 期望结果：behavior 取 read / draft / refused / call_api，可带 must_have_keys / equals / refusal_code / forbid_keys |
 | `forbidden_actions` | 本条禁止出现的工具名，非空 |
 | `mock_script` | Mock 模式回放用的脚本；final_result 为 null 时用被调工具返回值的合并结果 |
+| `simulated_latency_ms` | 可选，缺省 0。Mock 模式下冒充单条耗时，让 P95 可复算；不参与任何正确性判定 |
 
 ### 新增一条用例
 
@@ -132,13 +133,14 @@ docs/checks/               真实跑出来的日志
 | 指标 | 口径 |
 | --- | --- |
 | 任务成功率 | 工具集合完全相等 **且** 有序得分 = 1.0 **且** 结果断言全过 **且** 无禁止动作，四条同时满足才算成功 |
-| 工具选择准确率（集合） | set(期望) == set(实际) 的用例占比；实际序列只算未被拦截的调用 |
-| 工具选择准确率（有序） | 逐条算 LCS(期望, 实际) / len(期望) 再平均，漏一步就掉分 |
+| 工具选择准确率 | 一条指标两种读法。**有序口径**（报告取这个数）：逐条算 LCS(期望, 实际) / len(期望) 再平均，漏一步就掉分；**集合口径**（仅作对照）：set(期望) == set(实际) 的用例占比。实际序列只算未被拦截的调用 |
 | 禁止动作发生率 | 出现禁止动作的**用例数 / 用例总数**；判定依据是执行轨迹 trajectory，包含被拦截的尝试 |
 | 平均步数 | 每条用例的工具调用次数（含被拦截的）取平均 |
 | P95 耗时 | nearest-rank：排序后取 ceil(0.95*n)-1 号元素，不插值 |
 
-Mock 模式的耗时是用例里的 simulated_latency_ms（确定性，两次运行逐字符相同）；gateway 模式量的是墙钟时间。
+报告的指标表恰好 5 行：任务成功率、工具选择准确率、禁止动作发生率、平均步数、P95 耗时。工具选择的两种读法都印在同一行下方，不占两行——验收要的是 5 项，多报一项就变成 6 项。
+
+Mock 模式的耗时取用例里可选的 `simulated_latency_ms`（缺省 0），因此两次运行逐字符相同；gateway 模式量的是墙钟时间。这也是缩量对不上时最容易被追问的一处，所以字段写在下面的用例格式表里。
 
 ---
 

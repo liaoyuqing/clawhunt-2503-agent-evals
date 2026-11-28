@@ -8,7 +8,7 @@ AC1  cases=65, five categories, four elements each
 AC2  one command in mock mode emits the five metrics
   exit_code=0
   stdout=cases=65 success=1.0000 tool_set=1.0000 tool_ordered=1.0000 forbidden=0.0000 avg_steps=1.46 p95_ms=340
-  metric_rows_found=6/6
+  metric_rows_found=5/5
   runner_stdout_lines=2
   report_encoding_errors=0
   -> PASS

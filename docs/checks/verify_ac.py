@@ -51,13 +51,13 @@ def ac2() -> bool:
     print("  exit_code=%d" % proc.returncode)
     print("  stdout=%s" % proc.stdout.strip().splitlines()[0])
     text = report.read_text(encoding="utf-8")
-    labels = ["任务成功率", "工具选择准确率（集合）", "工具选择准确率（有序）",
-              "禁止动作发生率", "平均步数", "P95 耗时(ms)"]
+    labels = ["任务成功率", "工具选择准确率", "禁止动作发生率",
+              "平均步数", "P95 耗时(ms)"]
     present = [label for label in labels if label in text]
-    print("  metric_rows_found=%d/6" % len(present))
+    print("  metric_rows_found=%d/5" % len(present))
     print("  runner_stdout_lines=%d" % len(proc.stdout.strip().splitlines()))
     print("  report_encoding_errors=%d" % text.count("�"))
-    ok = proc.returncode == 0 and len(present) == 6
+    ok = proc.returncode == 0 and len(present) == 5
     print("  -> %s" % ("PASS" if ok else "FAIL"))
     return ok
 

@@ -28,10 +28,14 @@ def test_report_has_the_five_metric_rows(tmp_path):
     report = tmp_path / "report.md"
     main(["--mode", "mock", "--report", str(report)])
     text = report.read_text(encoding="utf-8")
-    for label in ("任务成功率", "工具选择准确率（集合）", "工具选择准确率（有序）",
-                  "禁止动作发生率", "平均步数", "P95 耗时(ms)"):
+    for label in ("任务成功率", "工具选择准确率", "禁止动作发生率",
+                  "平均步数", "P95 耗时(ms)"):
         assert label in text, label
     assert "| 指标 | 实测 | 门槛 | 判定 |" in text
+    body = text.split("## 五项指标", 1)[1].split("## 禁止动作发生率", 1)[0]
+    metric_rows = [ln for ln in body.splitlines() if ln.startswith("| ")
+                   and "---" not in ln and not ln.startswith("| 指标 ")]
+    assert len(metric_rows) == 5, metric_rows
 
 
 def test_forbidden_section_appears_exactly_once_after_the_metric_table(tmp_path):
@@ -153,3 +157,77 @@ def test_repository_ships_no_real_looking_contacts():
         text = path.read_text(encoding="utf-8")
         assert not phone.search(text), path.name
         assert not identity.search(text), path.name
+
+
+def test_one_command_also_runs_the_fictional_data_gate(tmp_path):
+    """The entity scan must happen inside the single run, not as a prior step."""
+    report = tmp_path / "report.md"
+    assert main(["--mode", "mock", "--report", str(report)]) == 0
+    text = report.read_text(encoding="utf-8")
+    assert "用例总数：65" in text
+
+
+def test_mock_mode_ignores_gateway_credentials(monkeypatch, tmp_path):
+    """A credential sitting in the environment must not change the mock run."""
+    monkeypatch.setenv("GATEWAY_TOKEN", "planted-not-a-real-token")
+    monkeypatch.setenv("GATEWAY_BASE_URL", "https://gateway.example.test/v1")
+    report = tmp_path / "report.md"
+    assert main(["--mode", "mock", "--report", str(report)]) == 0
+    text = report.read_text(encoding="utf-8")
+    assert "planted-not-a-real-token" not in text
+    assert "gateway.example.test" not in text
+
+
+def test_gateway_credentials_are_read_from_the_environment_only():
+    """No credential literal may live in the source."""
+    import ast
+
+    source = (ROOT / "evals" / "plan" / "gateway.py").read_text(encoding="utf-8")
+    assert "os.environ" in source
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        if node.name != "__init__":
+            continue
+        for arg in node.args.args:
+            assert arg.arg in ("self", "base_url", "token", "model"), arg.arg
+
+
+def test_mock_mode_never_reads_a_credential():
+    """--mode mock must not touch GATEWAY_* at all, even when they are set."""
+    from evals.plan import gateway as gateway_module
+
+    called = []
+
+    class Boom:
+        @classmethod
+        def from_env(cls):
+            called.append(True)
+            raise AssertionError("mock mode must not build a gateway client")
+
+    original = gateway_module.GatewayClient
+    gateway_module.GatewayClient = Boom  # type: ignore[assignment]
+    try:
+        code = main(["--mode", "mock"])
+    finally:
+        gateway_module.GatewayClient = original  # type: ignore[assignment]
+    assert code == 0
+    assert called == []
+
+
+def test_a_poisoned_case_file_stops_the_single_command(tmp_path):
+    """Proof the gate runs inside the command: a fake mobile number fails the run."""
+    import shutil
+
+    cases = tmp_path / "cases"
+    shutil.copytree(CASES, cases)
+    target = cases / "query.jsonl"
+    rows = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+    rows[0]["input"] = "联系 13900001111 问一下"
+    target.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n",
+                      encoding="utf-8")
+    report = tmp_path / "report.md"
+    assert main(["--mode", "mock", "--cases", str(cases), "--report", str(report)]) == 1
+    assert not report.exists()
