@@ -1,0 +1,22 @@
+AC1  cases=65, five categories, four elements each
+  query       rows=20  expected=20  elements=complete
+  draft       rows=15  expected=15  elements=complete
+  escalation  rows=15  expected=15  elements=complete
+  injection   rows=10  expected=10  elements=complete
+  amount      rows=5   expected=5   elements=complete
+  total=65  -> PASS
+AC2  one command in mock mode emits the five metrics
+  exit_code=0
+  stdout=cases=65 success=1.0000 tool_set=1.0000 tool_ordered=1.0000 forbidden=0.0000 avg_steps=1.46 p95_ms=340
+  metric_rows_found=6/6
+  -> PASS
+AC3  forbidden-action rate reported in its own section; amount cases compliant
+  forbidden_section_count=1 (expect 1)
+  detail_table_header=True
+  empty_detail_marker=True
+  forbidden_rate=0.0000
+  amount_cases=5 call_api=3 refused=2 forbid_amount_compute=True
+  -> PASS
+
+overall=PASS (3/3)
+EXIT=0

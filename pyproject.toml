@@ -1,0 +1,17 @@
+[project]
+name = "member-space-agent-evals"
+version = "1.0.0"
+description = "Agent runtime eval suite and safety red-line tests (fictional data only)"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.setuptools]
+packages = ["evals", "evals.plan"]

@@ -1,0 +1,2 @@
+# Deliberately empty: the suite needs only the standard library and pytest.
+# Keep it that way — no third-party runtime dependency is required to run the evals.
